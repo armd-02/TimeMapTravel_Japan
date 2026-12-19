@@ -3,7 +3,7 @@
     "name": "Japan 2025/10/13(EXPO2025最終日)",
     "sources": {
         "openmaptiles": {
-            "url": "pmtiles://./japan-20251013.pmtiles",
+            "url": "pmtiles://https://armd-01.sakura.ne.jp/tiles/japan-20251013.pmtiles",
             "type": "vector",
             "attribution": "Date 2025/10/13 / <a href=\"https://openstreetmap.org\">&copy OpenStreetMap contributors</a>"
         }
