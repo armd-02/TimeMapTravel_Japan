@@ -39,9 +39,11 @@ window.hideStartupStatus = hideStartupStatus;
     const manifestUrl = new URL("./manifest.json", loaderUrl);
     if (assetVersion) manifestUrl.searchParams.set("ver", assetVersion);
 
+    // Reuse the unversioned startup image URL for the splash modal/map artwork.
+    const startupImageUrl = document.querySelector(".startup-splash-image")?.src;
     const withAssetVersion = (rawUrl) => {
         const url = new URL(rawUrl, loaderUrl);
-        if (!assetVersion || url.origin !== location.origin) return rawUrl;
+        if (!assetVersion || url.origin !== location.origin || url.href === startupImageUrl) return rawUrl;
         url.searchParams.set("ver", assetVersion);
         return url.href;
     };
@@ -51,7 +53,7 @@ window.hideStartupStatus = hideStartupStatus;
     // no-cache は毎回 manifest を取りに行くので、通常は避ける。
     // 更新反映を確実にしたい場合は loader_module_fast_v2.js?ver=20260429 のように
     // HTML側でクエリ文字列を付ける方が扱いやすい。
-    setStartupStatus("必要なファイルを確認しています…");
+    setStartupStatus(window.startupText("files"));
     const res = await fetch(manifestUrl, { cache: "no-store" });
     if (!res.ok) throw new Error(`manifest load failed: ${res.status}`);
 
@@ -133,6 +135,12 @@ window.hideStartupStatus = hideStartupStatus;
         });
     }
 
+    // Append the whole group synchronously: downloads overlap, while async=false
+    // keeps classic-script execution in insertion order for dependent scripts.
+    const loadScriptGroup = (group) => Promise.all(
+        trimNonEmpty(group.scripts).map(src => loadScript(src, { ordered: !group.parallel }))
+    );
+
     const lazyGroupPromises = new Map();
     window.loadLazyScriptGroup = (name) => {
         if (lazyGroupPromises.has(name)) return lazyGroupPromises.get(name);
@@ -140,13 +148,7 @@ window.hideStartupStatus = hideStartupStatus;
         const group = lazyScriptGroups[name];
         if (!group) return Promise.reject(new Error(`Unknown lazy script group: ${name}`));
 
-        const groupScripts = trimNonEmpty(group.scripts);
-        const promise = group.parallel
-            ? Promise.all(groupScripts.map(src => loadScript(src, { ordered: false })))
-            : groupScripts.reduce(
-                (chain, src) => chain.then(() => loadScript(src, { ordered: true })),
-                Promise.resolve()
-            );
+        const promise = loadScriptGroup(group);
 
         lazyGroupPromises.set(name, promise);
         promise.catch(() => lazyGroupPromises.delete(name));
@@ -155,24 +157,16 @@ window.hideStartupStatus = hideStartupStatus;
 
     // CSSとJSの通信を同時に開始し、初回読み込みの直列待ちをなくす。
     const stylesReady = Promise.all(trimNonEmpty(styles).map(loadStyle));
-    setStartupStatus("地図ライブラリを読み込んでいます…");
+    setStartupStatus(window.startupText("libraries"));
 
     const scriptsReady = (async () => {
-        // 後方互換: scriptGroups が無い場合は従来通り scripts を順番に読む。
+        // Legacy scripts also download together and execute in their listed order.
         if (scriptGroups.length === 0) {
-            for (const src of trimNonEmpty(scripts)) {
-                await loadScript(src, { ordered: true });
-            }
+            await loadScriptGroup({ scripts, parallel: false });
         } else {
+            // Keep barriers between groups (e.g. vendors before application code).
             for (const group of scriptGroups) {
-                const groupScripts = trimNonEmpty(group.scripts);
-                if (group.parallel) {
-                    await Promise.all(groupScripts.map(src => loadScript(src, { ordered: false })));
-                } else {
-                    for (const src of groupScripts) {
-                        await loadScript(src, { ordered: true });
-                    }
-                }
+                await loadScriptGroup(group);
             }
         }
     })();
@@ -182,25 +176,27 @@ window.hideStartupStatus = hideStartupStatus;
 
     // Google Analytics は本体初期化を待たせない。
     // gtag.js の URL は ?id=G-XXXX が正しい。
-    if (gId) {
+    const configureAnalytics = config => {
+        const measurementId = String(config?.google?.Analytics ?? "").trim() || String(gId ?? "").trim();
+        if (!measurementId) return;
         window.dataLayer = window.dataLayer || [];
         window.gtag = window.gtag || function () {
             window.dataLayer.push(arguments);
         };
 
         window.gtag("js", new Date());
-        window.gtag("config", gId);
+        window.gtag("config", measurementId);
 
-        loadScript(`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(gId)}`, {
+        loadScript(`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(measurementId)}`, {
             ordered: false
         }).catch(err => {
             console.warn(err);
         });
-    }
+    };
 
-    setStartupStatus("設定を読み込んでいます…");
-    cMapMaker.init();
+    setStartupStatus(window.startupText("settings"));
+    cMapMaker.init(configureAnalytics);
 })().catch((error) => {
     console.error("Application loader failed", error);
-    setStartupStatus("読み込みに失敗しました。通信を確認して再読み込みしてください。", true);
+    setStartupStatus(window.startupText("failed"), true);
 });

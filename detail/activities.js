@@ -21,6 +21,7 @@ class Activities {
         let makehtml = function (form, act) {
             let chtml = "";
             Object.keys(form).forEach((key) => {
+                if (form[key].gsheet === Conf.documentPreview?.field && Conf.documentPreview?.use === true) return;
                 if (form[key].viewHidden !== true) {
                     //chtml += `<div class='row'>`;
                     let gdata = act[form[key].gsheet] == undefined ? "" : String(act[form[key].gsheet]);
@@ -63,7 +64,9 @@ class Activities {
                             break;
                         case "url":
                             if (gdata !== "http://" && gdata !== "https://" && gdata !== "") {
-                                chtml += `<div class='col-12'><p><span class="fw-bold"><small>${glot.get(form[key].glot)}</small></span><a href="${gdata}">${gdata}</a></p></div>`;
+                                const linkText = gdata.replace(/^https?:\/\//, "");
+                                const shortLink = linkText.length > 20 ? linkText.substring(0, 19) + "…" : linkText;
+                                chtml += `<div class='col-12'><p><span class="fw-bold"><small>${glot.get(form[key].glot)}</small></span><a href="${gdata}">${shortLink}</a></p></div>`;
                             }
                             break;
                         case "image_url":
@@ -74,7 +77,10 @@ class Activities {
                                     wikimq.push([gdata, id]);
                                     chtml += `<div class="col-12 text-center"><img class="thumbnail" onclick="modalActs.viewImage(this)" src="${Conf.etc.loadingUrl}" id="${id}"><span id="${id}-copyright"></span></div>`;
                                 } else {
-                                    chtml += `<div class="col-12 text-center"><img class="thumbnail" onclick="modalActs.viewImage(this)" src="${gdata}"></div>`;
+                                    const original = String(act[form[key].gsheet] ?? "").trim();
+                                    const thumbnail = typeof ActivityThumbnails === "undefined" ? original : ActivityThumbnails.url(act, form[key].gsheet, original);
+                                    const escape = value => basic.htmlspecialchars(value);
+                                    chtml += `<div class="col-12 text-center"><img class="thumbnail" onclick="modalActs.viewImage(this)" src="${thumbnail === original ? gdata : Conf.etc.loadingUrl}" data-original-src="${escape(original)}"${thumbnail === original ? "" : ` data-thumbnail-url="${escape(thumbnail)}"`}></div>`;
                                 }
                             }
                             break;
@@ -93,6 +99,9 @@ class Activities {
         };
         template.innerHTML = this.html;
         actlists.sort((a, b) => {
+            if (Conf.activity?.chronology) {
+                return a.chronologyDate.localeCompare(b.chronologyDate) || a.id.localeCompare(b.id);
+            }
             return a.updatetime < b.updatetime ? -1 : 1;
         }); // sort by update.
         result = modalActs.makeActivityList(actlists);
@@ -105,7 +114,7 @@ class Activities {
                 newmode = act.id.split("/")[0];
                 let form = Conf.activities[newmode].form;
                 head.innerHTML =
-                    act.title +
+                    this.activityTitle(act) +
                     ` <button type="button" class="btn btn-sm me-1 ps-1 pe-2 pt-0 pb-0" onclick="cMapMaker.shareURL('${act.id}')">
              <i class="fa-solid fa-clone text-secondary;"></i></button>`;
                 head.setAttribute("id", act.id.replace("/", ""));
@@ -116,6 +125,8 @@ class Activities {
                 result += clone.outerHTML;
             }
         });
+        result += DocumentPreview.render(actlists);
+        if (typeof ActivityThumbnails !== "undefined") requestAnimationFrame(() => ActivityThumbnails.hydrate());
         setTimeout(() => {
             wikimq.forEach((q) => { wikimedia.getWikiMediaImage(q[0], Conf.thumbnail.modalThumbWidth, q[1]); }); // WikiMedia Image 遅延読み込み
         }, 500)
@@ -124,12 +135,61 @@ class Activities {
         return result;
     }
 
+    activityTitle(activity) {
+        return Conf.activity?.chronology ? basic.htmlspecialchars(String(activity.title ?? "")) : activity.title;
+    }
+
+    makeActivityPreviewItem(activity) {
+        const escape = value => basic.htmlspecialchars(String(value ?? ""));
+        const headingId = activity.id.replace("/", "");
+        const image = PhotoMarkerController.firstImage([activity], null, Conf.activities);
+        let imageHtml = "";
+        if (image.startsWith("File:")) {
+            const imageId = `facility-preview-${headingId}`;
+            imageHtml = `<img id="${escape(imageId)}" class="facility-activity-preview-image" src="${escape(Conf.etc.loadingUrl)}" alt="">
+                <small id="${escape(imageId)}-copyright" class="facility-activity-preview-credit"></small>`;
+            requestAnimationFrame(() => {
+                const element = document.getElementById(imageId);
+                if (element) wikimedia.getWikiMediaImage(image, 120, element)
+                    .then(result => { if (!result) element.hidden = true; })
+                    .catch(() => { element.hidden = true; });
+            });
+        } else if (image) {
+            const thumbnail = ActivityThumbnails.forSource(activity, image);
+            const src = thumbnail === image ? image : Conf.etc.loadingUrl;
+            const thumbnailData = thumbnail === image ? ""
+                : ` data-thumbnail-url="${escape(thumbnail)}" data-original-src="${escape(image)}"`;
+            imageHtml = `<img class="facility-activity-preview-image" src="${escape(src)}"${thumbnailData} alt="" loading="lazy" onerror="this.hidden = true">`;
+        }
+        const dateConfig = Conf.eventDateFilter;
+        const dates = dateConfig?.activityDates?.[activity.id] ?? activity[dateConfig?.dateField ?? "event_dates"];
+        const date = String(activity.eventdate ?? "").trim() || (Array.isArray(dates)
+            ? dates.map(value => dateConfig?.dates?.find(item => item.value === value)?.label ?? value).join(" / ")
+            : String(dates ?? ""));
+        const memo = String(activity.memo ?? "").trim();
+        return `<div class="facility-activity-preview">
+            <button type="button" class="facility-activity-preview-main" data-activity-id="${escape(headingId)}" onclick="modalActs.moveTo(this.dataset.activityId)">
+                <span class="facility-activity-preview-text">
+                    <strong>${escape(activity.title)}</strong>
+                    ${date ? `<span class="facility-activity-preview-date">${escape(date)}</span>` : ""}
+                    ${memo ? `<span class="facility-activity-preview-summary">${escape(memo)}</span>` : ""}
+                </span>
+            </button>
+            ${imageHtml ? `<div class="facility-activity-preview-media">${imageHtml}</div>` : ""}
+        </div>`;
+    }
+
     // make activity list
     makeActivityList(actlists) {
+        const showPreview = Conf.activity?.showPreview ?? !Conf.activity?.chronology;
+        if (showPreview) {
+            const previews = actlists.filter(activity => activity.id).map(activity => this.makeActivityPreviewItem(activity));
+            return previews.length ? `<div class="facility-activity-list mb-2">${previews.join("")}</div>` : "";
+        }
         if (actlists.length > 1) {
             let html = "<div class='list-group mb-2'>";
             for (let act of actlists) {
-                html += `<a href="#" class="list-group-item list-group-item-action" onclick="modalActs.moveTo('${act.id.replace("/", "")}')">${act.title}</a>`;
+                html += `<a href="#" class="list-group-item list-group-item-action" onclick="modalActs.moveTo('${act.id.replace("/", "")}')">${this.activityTitle(act)}</a>`;
             }
             return html + "</div>";
         }
@@ -138,7 +198,7 @@ class Activities {
 
     // move linkto
     moveTo(id) {
-        document.getElementById(id).scrollIntoView({ behavior: "smooth" });
+        document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
 
     // edit activity
@@ -213,26 +273,44 @@ class Activities {
         html += `<div class="col-9 p-1"><input type="text" id="act_userid" class="form-control form-control-sm"></input></div>`;
         html += `<div class="col-3 p-1">${glot.get("act_passwd")}</div>`;
         html += `<div class="col-9 p-1"><input type="password" id="act_passwd" class="form-control form-control-sm"></input></div>`;
+        html += `<div class="col-9 offset-3 p-1"><button type="button" class="participation-link" onclick="areaSearchController.open('research')" aria-haspopup="dialog" aria-controls="poiFilterModal">${glot.get("contribute_firstTime")}</button></div>`;
         html += `</div></div>`;
         html += `<input type="hidden" id="act_id" value="${params.id === void 0 ? "" : params.id}"></input>`;
         html += `<input type="hidden" id="act_osmid" value="${data.osmid}"></input>`;
 
         winCont.setProgress(0);
         mapLibre.viewMiniMap(false)
-        winCont.makeDetail({ title: title, message: html, menu: true, append: Conf.menu.editActivity });
+        const editActions = [...Conf.menu.editActivity];
+        if (Conf.etc.editMode && params.id !== void 0) {
+            editActions.push(...(Conf.menu.deleteActivity ?? []));
+        }
+        winCont.makeDetail({ title: title, message: html, menu: true, append: editActions });
         cMapMaker.changeMode("edit");
     }
 
     save() {
         let act = Conf.activities;
         let fname = Object.keys(Conf.activities)[0];
+        const authMode = String(Conf.activity.authMode || "legacy").toLowerCase();
         winCont.setProgress(0);
         let userid = document.getElementById("act_userid").value;
         let passwd = document.getElementById("act_passwd").value;
         if (!modalActs.busy && userid !== "" && passwd !== "") {
             winCont.setProgress(10);
             modalActs.busy = true;
+            const coordinates = poiCont.get_osmid(act_osmid.value)?.lnglat
+                ?? poiCont.get_actid(act_id.value)?.lnglat;
             let senddata = { id: act_id.value, osmid: act_osmid.value };
+            if (Array.isArray(coordinates) && coordinates.length >= 2
+                && coordinates[0] != null && String(coordinates[0]).trim() !== ""
+                && coordinates[1] != null && String(coordinates[1]).trim() !== ""
+                && Number.isFinite(Number(coordinates[0]))
+                && Number.isFinite(Number(coordinates[1]))
+                && Math.abs(Number(coordinates[0])) <= 180
+                && Math.abs(Number(coordinates[1])) <= 90) {
+                senddata.longitude = Number(coordinates[0]);
+                senddata.latitude = Number(coordinates[1]);
+            }
             Object.keys(act[fname].form).forEach((key) => {
                 let field = act[fname].form[key];
                 if (field.gsheet !== "" && field.gsheet !== undefined) {
@@ -246,44 +324,109 @@ class Activities {
                     }
                 }
             });
-            gSheet
-                .get_salt(Conf.google.AppScript, userid)
-                .then((e) => {
-                    winCont.setProgress(40);
-                    console.log("salt: " + e.salt);
+            const passwordPromise = authMode === "basic"
+                ? Promise.resolve(passwd)
+                : gSheet.get_salt(Conf.activity.url, userid).then((e) => {
+                    if (!e || typeof e.salt !== "string") throw new Error("Salt response is invalid.");
                     return basic.makeSHA256(passwd + e.salt);
-                })
-                .then((hashpw) => {
+                });
+            passwordPromise
+                .then((requestPassword) => {
                     winCont.setProgress(70);
-                    console.log("hashpw: " + hashpw);
-                    return gSheet.set(Conf.google.AppScript, senddata, fname, userid, hashpw);
+                    return gSheet.set(
+                        Conf.activity.url,
+                        senddata,
+                        fname,
+                        userid,
+                        requestPassword,
+                        { authMode }
+                    );
                 })
                 .then((e) => {
                     winCont.setProgress(100);
-                    if (e.status.indexOf("ok") > -1) {
+                    if (String(e?.status || "").includes("ok")) {
                         console.log("save: ok");
+                        winCont.showMessage(glot.get("act_saved"));
                         cMapMaker.clearDatail();
-                        gSheet.get(Conf.google.AppScript).then((jsonp) => {
-                            poiCont.setActdata(jsonp);
-                            let targets = Conf.listTable.target == "targets" ? [listTable.getSelCategory()] : ["-"];
-                            cMapMaker.viewArea();
-                            cMapMaker.viewPoi(targets); // in targets
-                            cMapMaker.changeMode("map"); // in targets
-                            winCont.setProgress(0);
-                            modalActs.busy = false;
-                        });
+                        cMapMaker.reloadActivitiesForView()
+                            .then(async () => {
+                                await changesController.checkActivityChanges(Conf.activity, { force: true });
+                                cMapMaker.showChangeTicker();
+                            })
+                            .catch((error) => {
+                                console.error("Activity reload failed:", error);
+                                alert(glot.get("act_error"));
+                            })
+                            .finally(() => {
+                                cMapMaker.changeMode("map");
+                                winCont.setProgress(0);
+                                modalActs.busy = false;
+                            });
                     } else {
                         console.log("save: ng");
                         alert(glot.get("act_error"));
                         winCont.setProgress(0);
                         modalActs.busy = false;
                     }
-                }).catch(() => {
+                }).catch((error) => {
+                    console.error("Activity save failed:", error);
+                    alert(glot.get("act_error"));
                     winCont.setProgress(0);
                     modalActs.busy = false;
                 });
         } else if (userid == "" || passwd == "") {
             alert(glot.get("act_error"));
+        }
+    }
+
+    async remove() {
+        const activityId = String(document.getElementById("act_id")?.value ?? "").trim();
+        const userid = String(document.getElementById("act_userid")?.value ?? "").trim();
+        const passwd = String(document.getElementById("act_passwd")?.value ?? "");
+        if (!Conf.etc.editMode || !activityId || !userid || !passwd || this.busy) {
+            if (!this.busy) alert(glot.get("act_delete_auth_required"));
+            return;
+        }
+
+        const confirmed = await winCont.confirm({
+            title: glot.get("act_delete_confirm_title"),
+            message: glot.get("act_delete_confirm_message"),
+            yesText: glot.get("act_delete"),
+            yesClass: "btn btn-danger"
+        });
+        if (!confirmed) return;
+
+        this.busy = true;
+        winCont.setProgress(30);
+        try {
+            const authMode = String(Conf.activity.authMode || "legacy").toLowerCase();
+            const requestPassword = authMode === "basic"
+                ? passwd
+                : await gSheet.get_salt(Conf.activity.url, userid).then((response) => {
+                    if (!response || typeof response.salt !== "string") throw new Error("invalid_salt");
+                    return basic.makeSHA256(passwd + response.salt);
+                });
+            const response = await gSheet.remove(
+                Conf.activity.url,
+                activityId,
+                userid,
+                requestPassword,
+                { authMode }
+            );
+            if (!String(response?.status || "").includes("ok")) {
+                throw new Error(response?.code || "delete_failed");
+            }
+
+            winCont.setProgress(100);
+            await cMapMaker.clearDatail();
+            await cMapMaker.reloadActivitiesForView();
+            cMapMaker.changeMode("map");
+        } catch (error) {
+            console.error("Activity delete failed:", error);
+            alert(glot.get("act_delete_error"));
+        } finally {
+            winCont.setProgress(0);
+            this.busy = false;
         }
     }
 
@@ -308,7 +451,8 @@ class Activities {
         video.src = src;
         video.style.display = "block";
         document.getElementById("FullScreenVideoClose").style.display = "block";
-        PinchImageBK.style.display = "block";
+        ImageViewer.close();
+        document.getElementById("MediaBackdrop").style.display = "block";
 
         const playVideo = () => {
             try {
@@ -335,207 +479,19 @@ class Activities {
         document.getElementById("FullScreenVideoClose").style.display = "none";
         video.removeAttribute("src");
         video.load();
+        document.getElementById("MediaBackdrop").style.display = "none";
     }
 
     closeMedia() {
         this.closeVideo();
-        this.pinchImage(false);
+        ImageViewer.close();
     }
 
-    viewImage(e) {
-        const loadImage = async (e) => {
-            let image = document.getElementById("PinchImage");
-            let src_thumb = e.getAttribute("src_thumb");          // サムネイル画像を表示させる
-            image.src = src_thumb == null ? e.src : src_thumb;
-            try {
-                PinchImageBK.style.display = "block"
-                winCont.spinner(true)
-                await image.decode();
-                modalActs.setImageSize(image, "fit");
-                image.style.display = "block";
-                document.getElementById("PinchImageClose").style.display = "block";
-                winCont.spinner(false)
-                modalActs.pinchImage(true)
-            } catch (encodingError) {
-                console.log("viewImage: decode error.");
-                winCont.spinner(false)
-            }
-        }
-        loadImage(e);
-    }
-
-    setImageSize(image, viewMode) {
-        let width = image.naturalWidth;
-        let height = image.naturalHeight;
-        if (viewMode === "fit") {
-            [width, height] = basic.calcImageSize(width, height, window.innerWidth, window.innerHeight);
-        }
-        image.style.width = width + "px";
-        image.style.height = height + "px";
-        image.style.left = ((window.innerWidth - width) / 2) + "px";
-        image.style.top = ((window.innerHeight - height) / 2) + "px";
-        image.style.transform = "translate(0px, 0px) scale(1)";
-        image.style.cursor = viewMode === "fit" ? "zoom-in" : "grab";
-        image.dataset.viewMode = viewMode;
-    }
-
-    toggleImageSize(image, event) {
-        if (image._suppressNextClick) {
-            image._suppressNextClick = false;
-            event?.preventDefault();
-            return;
-        }
-        const viewMode = image.dataset.viewMode === "actual" ? "fit" : "actual";
-        this.setImageSize(image, viewMode);
-        this.pinchImage(true);
-    }
-
-    pinchImage(view) {
-        let scale = 1, x = 0, y = 0, initX = 0, initY = 0, realX = 0, realY = 0, org_W = 0, org_H = 0,
-            pinchStartDistance = null, pinchStartMove = null,
-            image = document.getElementById("PinchImage");
-        realX = parseInt(image.style.left) || 0;
-        realY = parseInt(image.style.top) || 0;
-        org_W = image.offsetWidth;
-        org_H = image.offsetHeight;
-
-        function handleTouchMove(e) {
-            console.log("handleTouchMove");
-            let orgX = x, orgY = y;
-
-            if (e.touches.length == 1) {  // 1本指の時
-                if (pinchStartMove === null) {
-                    pinchStartMove = true
-                    initX = e.touches[0].pageX
-                    initY = e.touches[0].pageY
-                }
-                x = e.touches[0].pageX - initX + realX
-                y = e.touches[0].pageY - initY + realY
-                x = x < (image.width * -1 + 10) ? orgX : x						// マイナス補正
-                x = x > (window.innerWidth - 10) ? orgX : x		// プラス補正
-                y = (y + image.height - 10) < 10 ? orgY : y						// マイナス補正
-                y = y > (window.innerHeight - 10) ? orgY : y					// プラス補正
-                image.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
-            } else if (e.touches.length == 2) {  // 2本指でピンチ操作
-                const touch1 = e.touches[0];
-                const touch2 = e.touches[1];
-
-                // 2本指の間の距離を計算
-                let distance = Math.hypot(touch1.pageX - touch2.pageX, touch1.pageY - touch2.pageY);
-
-                // 最初の距離を記録
-                if (pinchStartDistance === null) {
-                    pinchStartDistance = distance;
-                    return;
-                }
-
-                // スケール計算
-                let scaleChange = distance / pinchStartDistance;
-                let newScale = scale * scaleChange;
-
-                // スケールが小さすぎないように制限
-                if (newScale < 0.5) newScale = 0.5;
-                if (newScale > 3) newScale = 3;  // スケールの上限設定
-
-                // ピンチ中心を基準に画像を拡大・縮小
-                let pinchCenterX = (touch1.pageX + touch2.pageX) / 4;
-                let pinchCenterY = (touch1.pageY + touch2.pageY) / 4;
-
-                // 画像の拡大・縮小に合わせて位置を補正
-                let deltaX = (pinchCenterX - x) * (newScale - scale) * 0.5;
-                let deltaY = (pinchCenterY - y) * (newScale - scale) * 0.5;
-
-                x -= deltaX;
-                y -= deltaY;
-
-                // 画面範囲を超えないように調整
-                x = Math.min(Math.max(x, (window.innerWidth - org_W * newScale)), 0);
-                y = Math.min(Math.max(y, (window.innerHeight - org_H * newScale)), 0);
-
-                // 画像のスタイル更新
-                image.style.transform = `translate(${x}px, ${y}px) scale(${newScale})`;
-
-                // 更新されたスケールと位置を反映
-                scale = newScale;
-                pinchStartDistance = distance;
-            }
-        }
-
-        function handleTouchEnd() {
-            pinchStartDistance = null;
-            pinchStartMove = null;
-            realX = x;
-            realY = y;
-        }
-
-        let mouseDrag = null;
-        function handleMouseDown(e) {
-            if (e.button !== 0 || image.dataset.viewMode !== "actual") return;
-            e.preventDefault();
-            mouseDrag = {
-                startX: e.clientX,
-                startY: e.clientY,
-                left: parseFloat(image.style.left) || 0,
-                top: parseFloat(image.style.top) || 0,
-                moved: false
-            };
-            image.style.cursor = "grabbing";
-        }
-
-        function handleMouseMove(e) {
-            if (!mouseDrag) return;
-            const dx = e.clientX - mouseDrag.startX;
-            const dy = e.clientY - mouseDrag.startY;
-            if (Math.abs(dx) > 3 || Math.abs(dy) > 3) mouseDrag.moved = true;
-
-            const minLeft = Math.min(0, window.innerWidth - image.offsetWidth);
-            const maxLeft = Math.max(0, window.innerWidth - image.offsetWidth);
-            const minTop = Math.min(0, window.innerHeight - image.offsetHeight);
-            const maxTop = Math.max(0, window.innerHeight - image.offsetHeight);
-            image.style.left = Math.min(Math.max(mouseDrag.left + dx, minLeft), maxLeft) + "px";
-            image.style.top = Math.min(Math.max(mouseDrag.top + dy, minTop), maxTop) + "px";
-        }
-
-        function handleMouseUp() {
-            if (!mouseDrag) return;
-            if (mouseDrag.moved) image._suppressNextClick = true;
-            mouseDrag = null;
-            image.style.cursor = image.dataset.viewMode === "actual" ? "grab" : "zoom-in";
-        }
-
-        const oldHandlers = image._pinchHandlers;
-        if (oldHandlers) {
-            image.removeEventListener("touchmove", oldHandlers.touchMove);
-            image.removeEventListener("touchend", oldHandlers.touchEnd);
-            image.removeEventListener("touchcancel", oldHandlers.touchEnd);
-            image.removeEventListener("mousedown", oldHandlers.mouseDown);
-            window.removeEventListener("mousemove", oldHandlers.mouseMove);
-            window.removeEventListener("mouseup", oldHandlers.mouseUp);
-        }
-
-        if (view) {
-            image.addEventListener("touchmove", handleTouchMove);
-            image.addEventListener("touchend", handleTouchEnd);
-            image.addEventListener("touchcancel", handleTouchEnd);
-            image.addEventListener("mousedown", handleMouseDown);
-            window.addEventListener("mousemove", handleMouseMove);
-            window.addEventListener("mouseup", handleMouseUp);
-            image._pinchHandlers = {
-                touchMove: handleTouchMove,
-                touchEnd: handleTouchEnd,
-                mouseDown: handleMouseDown,
-                mouseMove: handleMouseMove,
-                mouseUp: handleMouseUp
-            };
-        } else {
-            delete image._pinchHandlers;
-            delete image._suppressNextClick;
-            image.style.display = "none";
-            document.getElementById("PinchImageClose").style.display = "none";
-            image.setAttribute("src", "");
-            delete image.dataset.viewMode;
-            PinchImageBK.style.display = "none";
-            console.log("close");
-        }
+    viewImage(source) {
+        this.closeVideo();
+        return ImageViewer.open({
+            image: source.getAttribute("data-original-src") || source.getAttribute("src_org") || source.getAttribute("src_thumb") || source.currentSrc || source.src,
+            title: source.alt || ""
+        });
     }
 }

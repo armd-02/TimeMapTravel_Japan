@@ -23,6 +23,21 @@
             "fill-opacity": 0.3
         }
     },
+    "mapDisplayStatus": {
+        "use": false
+    },
+    "intro": {
+        "use": true,
+        "storageKey": "timemaptravel-intro-last-shown",
+        // キーは選択肢の値。未指定の値には defaultOption を適用する。
+        "options": {
+            "Japan2010": {
+                "titleKey": "intro_title",
+                "bodyKey": "intro_body"
+            }
+        },
+        "defaultOption": { "use": false }
+    },
     "news": {
         "use": true, // 地図の対象年・表示地域に対応するニュースを表示する
         "sourceBaseUrl": "https://armd-01.sakura.ne.jp/timeline/data/",
@@ -119,6 +134,7 @@
         "initView": ""
     },
     "listTable": {
+        "use": false, // 施設一覧パネルの表示
         "backgroundImage": "./image/bgimage.png",
         "category": "menu",
         "target": "activity",
@@ -219,8 +235,7 @@
         "reverseIcon": false,
         "editMode": false,
         "splashUrl": "./image/splash.png",
-        "loadingUrl": "./image/loading.gif",
-        "storageKey": "timemaptravel-intro-last-shown"
+        "loadingUrl": "./image/loading.gif"
     },
     "menu": {
         "main": [

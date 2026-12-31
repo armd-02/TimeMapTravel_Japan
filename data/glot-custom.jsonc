@@ -1,4 +1,12 @@
 {
+    "intro_title": {
+        "ja": "開始まもないOpenStreetMapです。",
+        "en": "This is OpenStreetMap in its early days."
+    },
+    "intro_body": {
+        "ja": "年代を進めて、日本の地図がどう育ったか見てみましょう。",
+        "en": "Move forward in time to see how the map of Japan grew."
+    },
     "site_title": {
         "ja": "少し昔の地図を見てみよう",
         "en": "少し昔の地図を見てみよう"
