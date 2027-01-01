@@ -23,6 +23,31 @@
             "fill-opacity": 0.3
         }
     },
+    "areaLinks": {
+        "use": true,
+        "label": {
+            "ja": "この地域の詳細",
+            "en": "Explore this area"
+        },
+        // 表示順。service はリンク先に合わせた位置付きURLの形式を指定する。
+        "items": [
+            {
+                "service": "whats",
+                "url": "https://armd-02.github.io/osm-whatsnew-japan/",
+                "label": {"ja": "この地域の最近の更新を見る", "en": "See recent updates"}
+            },
+            {
+                "service": "ecv",
+                "url": "https://k-sakanoshita.github.io/Easy_Changeset_Viewer/",
+                "label": {"ja": "この地域の編集内容を調べる", "en": "Explore edits"}
+            },
+            {
+                "service": "building",
+                "url": "https://armd-02.github.io/osm-building-completeness/mesh-coverage.html",
+                "label": {"ja": "建物の登録状況を調べる", "en": "Check building coverage"}
+            }
+        ]
+    },
     "mapDisplayStatus": {
         "use": false
     },

@@ -34,8 +34,8 @@
       bbox: selection ? boundsOf(selection) : null};
   }
 
-  function urlFor(name, view, extras = {}) {
-    const url = new URL(services[name][0]);
+  function urlFor(name, view, extras = {}, baseUrl = services[name][0]) {
+    const url = new URL(baseUrl);
     if (view && Number.isFinite(view.zoom) && Number.isFinite(view.lat)
         && Number.isFinite(view.lon) && Math.abs(view.lat) <= 85.051129) {
       const lat = view.lat.toFixed(6);
@@ -55,12 +55,12 @@
     return url;
   }
 
-  function link(name, getView, {language = 'ja', about = false, extras = () => ({})} = {}) {
+  function link(name, getView, {language = 'ja', about = false, extras = () => ({}), label, url} = {}) {
     const anchor = document.createElement('a');
     anchor.target = '_blank';
     anchor.rel = 'noopener noreferrer';
-    anchor.textContent = about ? services[name][3] : services[name][language === 'ja' ? 1 : 2];
-    const update = () => { anchor.href = urlFor(name, getView(), extras(name)); };
+    anchor.textContent = label ?? (about ? services[name][3] : services[name][language === 'ja' ? 1 : 2]);
+    const update = () => { anchor.href = urlFor(name, getView(), extras(name), url); };
     update();
     anchor.addEventListener('pointerdown', update);
     anchor.addEventListener('focus', update);

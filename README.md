@@ -110,3 +110,10 @@
 
 関連サービスへは現在の地図位置を渡します。表示中の年代は外部の検索期間に使いません。
 [連携仕様](https://github.com/armd-02/osm-whatsnew-japan/issues/7)
+
+地図メニューは `data/config-user.jsonc` の `areaLinks` で設定します。
+
+- `use` が `true` のとき表示候補になり、`false` または有効な項目がない場合は非表示になります。
+- `label.ja` と `label.en` でボタン名を設定します。`items` の順番がメニューの表示順です。
+- 各項目の `url` と `label` でリンク先と表示名を設定します。`service` は位置の渡し方を指定します。
+  `whats` はクエリ、`ecv` と `building` は Leaflet 用ハッシュ、`time` は MapLibre 用ハッシュを使います。
