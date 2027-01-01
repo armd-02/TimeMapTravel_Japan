@@ -520,6 +520,7 @@ class CMapMaker extends IndoorControl {
                 } catch (error) {
                     console.warn("Activity Schema: local API unavailable; using bundled configuration.", error);
                 }
+                const initialBounds = new URLSearchParams(location.search).get("bbox");
                 let UrlParams = setUrlParams();
                 if (Conf.selectItem.action === "ChangeMap"
                     && UrlParams.category
@@ -647,6 +648,15 @@ class CMapMaker extends IndoorControl {
                     const initialViewReady = new Promise((resolve) => { resolveInitialView = resolve; });
                     const initialSidebar = Conf.listTable.use === false ? "redraw" : Conf.sideBar.initView;
                     const applicationReady = winCont.setSidebar(initialSidebar).then(() => {
+                        if (mapLibre.fitInitialBounds(initialBounds)) {
+                            // 以降の共有 URL は MapLibre が更新する現在位置のハッシュを使う。
+                            const query = location.search.slice(1).split("&")
+                                .filter(param => !new URLSearchParams(param).has("bbox")).join("&");
+                            const center = mapLibre.map.getCenter();
+                            const hash = `#${mapLibre.map.getZoom()}/${center.lat}/${center.lng}`;
+                            history.replaceState(history.state, "",
+                                location.pathname + (query ? "?" + query : "") + hash);
+                        }
                         // 地図操作イベントは先に登録する。ただし初回データ取得が終わるまでは
                         // status=initialize のため、パン／ズームによる重複取得は発生しない。
                         cMapMaker.status = "initialize";
